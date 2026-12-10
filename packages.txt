@@ -1,0 +1,2 @@
+libreoffice-impress-nogui
+fonts-crosextra-carlito

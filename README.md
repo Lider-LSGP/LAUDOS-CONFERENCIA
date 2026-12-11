@@ -1,23 +1,20 @@
-# Coletas em lote
+# Coletas em lote • modelo 30995
 
-Uma tela Streamlit para planejamento. O operador informa apenas número inicial, escola(s) e data. Adicione quantas datas precisar à fila (até 50 coletas). A numeração com oito dígitos segue a ordem de inclusão e não reserva números no HSL.
+Interface em uma tela: pesquise escolas, selecione a data e inclua na fila. A fila é ordenada por data de execução antes da geração; em datas iguais, mantém a ordem de inclusão. A numeração interna é sequencial, sem imitar protocolos do HSL. O ZIP contém fichas de planejamento e, nos itens sem pendência, PPTX de teste no modelo 30995. Em cada PPTX, apenas os trechos originalmente vermelhos são preenchidos e passam a preto, e o campo do protocolo diz TESTE. Não são laudos nem registros de execução. A interface também fornece o modelo marcado e um exemplo fictício, sem depender da API de rotas.
 
-Os PDFs são fichas identificadas como **Planejamento de coleta**, não laudos nem registros de execução. Não há upload de PPTX, PDF ou planilha. O modelo de laudo não é usado na saída. A ficha formata o endereço de modo semelhante ao modelo e omite partes ausentes, sem inventá-las.
+## Instalação e persistência
 
-## Publicação
+1. Extraia o ZIP e coloque os arquivos na raiz de um repositório privado. Configure o app como privado, pois o modelo contém os dados do relatório de referência. No Streamlit Community Cloud selecione `app.py`.
+2. Configure `DATABASE_URL` nos segredos de nível raiz do Streamlit com a conexão de um PostgreSQL persistente, ou como variável de ambiente. Use SSL conforme o provedor. O banco cria a tabela `coleta_counter` no primeiro uso. Mantenha o mesmo banco entre atualizações e faça backup. Não publique credenciais.
+3. Configure `GOOGLE_ROUTES_API_KEY` nos segredos de nível raiz (ou variável de ambiente) para planejamento automático. A API usa endereços e estima percurso de carro sem trânsito. Sem chave, os itens ficam pendentes, mas o exemplo fictício continua disponível.
+4. Localmente: `pip install -r requirements.txt` e `streamlit run app.py`. Sem PostgreSQL, usa SQLite local no arquivo `contador.sqlite3` (ou caminho `CONTADOR_DB`). Esse modo não garante persistência no Community Cloud após recriação da instância.
 
-Extraia o ZIP e suba os arquivos para a raiz de um repositório GitHub. No [Streamlit Community Cloud](https://share.streamlit.io), selecione o repositório e `app.py`. Em **Advanced settings → Secrets**, configure a chave de nível raiz `GOOGLE_ROUTES_API_KEY` (ou configure a variável de ambiente se estiver rodando localmente). Habilite a Routes API no Google Cloud, configure faturamento e restrinja a chave ao serviço. Não coloque a chave no GitHub. Sem a chave a fila funciona, mas as rotas ficam pendentes. O endereço da escola e o endereço do HSL são enviados ao Google para estimar o trajeto, sem dados da ordem de serviço. A estimativa não inclui trânsito em tempo real.
+A referência inicial padrão é `00030995` (último configurado: `00030994`). O operador pode editar o último número na interface; reduzir o valor não reutiliza referências reservadas. Só gerar ZIP avança o contador, inclusive para fichas com pendências; apenas calcular horários ou baixar o mesmo ZIP não avança. Fila e ZIP atual ficam na sessão; só o contador fica no banco. Use o banco de uma única operação e restrinja o acesso à interface.
 
-Localmente: `pip install -r requirements.txt` e `streamlit run app.py`.
+## Modelo e cadastro
 
-## Regras de planejamento
+`modelo.pptx` é o arquivo marcado utilizado para este mapeamento. Não substitua sem revisar o mapeamento e o hash. Use PowerPoint com as fontes originais e confira nomes/endereços longos antes de exportar para PDF. O projeto inclui uma base inicial com 486 unidades (rede estadual e EMEFs/CMEIs de Vitória), que não cobre todo o estado; o calendário integrado cobre Vitória em 2026. Horários são estimativas e o conteúdo fixo do modelo é meramente ilustrativo na prévia.
 
-- Sugestões de coleta de 10 em 10 minutos. A entrega inclui duração estimada do percurso e folga de 10 minutos. Uma equipe por dia; a próxima coleta considera o deslocamento de volta do HSL à próxima escola e 10 minutos de atendimento no HSL.
-- Entrada no HSL das 08h às 12h ou 13h às 17h, em até 6 horas corridas da coleta. Término entre 24 e 48 horas úteis de expediente. Emissão prevista no dia do término ou próximo dia útil. O PDF indica as alternativas para o início da janela, não uma data oficial.
-- Apenas calendário de Vitória de 2026; fim de semana, feriados e janelas fora do calendário sinalizam pendência, sem trocar a data informada. Pontos facultativos e fechamentos específicos do HSL não estão presumidos.
+Fontes: [SEDU-ES](https://dados.es.gov.br/dataset/05f98028-92ba-45ca-9210-cb000b03c979/resource/5dd7951a-51c0-40f6-8809-14690b1b69a5), [EMEFs](https://www.vitoria.es.gov.br/seme/escolas-municipais-de-ensino-fundamental), [CMEIs](https://www.vitoria.es.gov.br/seme/centros-municipais-de-educacao-infantil), [calendário de Vitória](https://www.vitoria.es.gov.br/empreendedor/calendario-de-feriados-do-municipio).
 
-## Cadastro integrado
-
-486 unidades (380 estaduais de 2025 + 106 EMEFs/CMEIs municipais de Vitória). Não é o cadastro completo de todas as escolas do Espírito Santo. A manutenção da base é feita por quem publica o app, em `escolas.csv`; o operador não precisa mexer em planilha. CEP ausente não é inventado; endereço insuficiente ou rota não resolvida vira pendência.
-
-Fontes: [SEDU-ES (CC BY)](https://dados.es.gov.br/dataset/05f98028-92ba-45ca-9210-cb000b03c979/resource/5dd7951a-51c0-40f6-8809-14690b1b69a5), [EMEFs](https://www.vitoria.es.gov.br/seme/escolas-municipais-de-ensino-fundamental), [CMEIs](https://www.vitoria.es.gov.br/seme/centros-municipais-de-educacao-infantil), [calendário 2026](https://www.vitoria.es.gov.br/empreendedor/calendario-de-feriados-do-municipio).
+`python testar.py` testa o exemplo e a sequência local usando banco temporário. Não depende de Google Routes ou PostgreSQL.

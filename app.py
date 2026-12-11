@@ -4,6 +4,10 @@ from io import BytesIO
 from zipfile import ZipFile, ZIP_DEFLATED
 from html import escape
 import os, unicodedata
+from contador import ler, editar, reservar_e_gerar
+from motor import render_template
+
+HASH='555b9b6c7cd03b5e6a04bcb0d7420d9d87d07b9819aabc3551f8884acbff4dd8'
 import pandas as pd
 import streamlit as st
 from reportlab.lib import colors
@@ -26,12 +30,12 @@ def catalogo():
 def rota(addr):
     return estimate(addr)
 
-def avaliar(fila,base,fechados,schoolmap):
+def avaliar(fila,fechados,schoolmap):
     resultados=[]; disponivel={}; bloqueados=set()
     for i,r in sorted(enumerate(fila),key=lambda par:(par[1]['dia'],par[0])):
-        school=schoolmap[r['id']]; dia=r['dia']; num=f'{base+i:08d}'
+        school=schoolmap[r['id']]; dia=r['dia']; num=f'{i+1:02d}'
         addr=origem(school)
-        res=dict(numero=num,escola=school['cliente'],endereco=endereco(school),dia=dia,mapa=maps_link(addr))
+        res=dict(numero=num,escola=school['cliente'],endereco=endereco(school),dia=dia,mapa=maps_link(addr),cadastro=school)
         try:
             if dia in bloqueados:
                 raise ValueError('Resolva a pendência da coleta anterior desta data para calcular a sequência da equipe.')
@@ -70,12 +74,55 @@ def pdf(r):
         story.extend([Paragraph(f'<b>{escape(label)}</b>',styles['Normal']),Paragraph(escape(val),styles['BodyText']),Spacer(1,10)])
     doc.build(story); return buf.getvalue()
 
+def previa_modelo(r):
+    escola=r['cadastro']
+    # O marcador visível substitui o identificador oficial, não os trechos fixos.
+    v=dict(numero='TESTE',cliente=escola['cliente'],amostra=escola['amostra'],
+           coleta_dia=r['coleta'].strftime('%d/%m/%Y'),coleta_hora=r['coleta'].strftime('%H:%M'),
+           entrada_dia=r['entrada'].strftime('%d/%m/%Y'),entrada_hora=r['entrada'].strftime('%H:%M'),
+           emissao=r['emissao_prevista'].strftime('%d/%m/%Y'))
+    for k in ('logradouro','numero_end','bairro','cidade','cep'):
+        v[k]=escola[k].strip() or 'N/I'
+    for i in range(1,6): v[f'analise_{i}']=r['fim_inicio'].strftime('%d/%m/%y')
+    return render_template((HERE/'modelo.pptx').read_bytes(),v,HASH)
+
+def empacotar(result,base):
+    out=BytesIO()
+    with ZipFile(out,'w',ZIP_DEFLATED) as z:
+        for i,r in enumerate(result):
+            registro=dict(r,numero=f'{base+i:08d}')
+            n=registro['numero']
+            z.writestr(f'{n}_planejamento.pdf',pdf(registro))
+            if 'erro' not in registro:
+                z.writestr(f'{n}_TESTE_30995.pptx',previa_modelo(registro))
+    return out.getvalue()
+
 st.set_page_config(page_title='Coletas em lote',page_icon='💧',layout='wide')
 st.markdown('''<style>.block-container{max-width:1150px;padding-top:2.2rem} [data-testid="stMetric"]{border:1px solid #7c88953b;border-radius:12px;padding:12px 16px}</style>''',unsafe_allow_html=True)
 st.title('Coletas em lote')
 st.caption('Selecione as escolas e as datas. O sistema organiza a sequência, as rotas e as janelas de laboratório.')
 schools=catalogo(); fila=st.session_state.setdefault('fila',[])
-base=st.number_input('Número inicial',min_value=1,max_value=99999999,value=30995,step=1)
+try:
+    ultimo,teto=ler()
+except Exception:
+    st.error('Não foi possível acessar o banco do contador. Não será usada uma sequência alternativa.')
+    st.stop()
+base=max(ultimo,teto)+1
+st.metric('Próxima referência interna',f'{base:08d}' if base<=99999999 else 'Limite atingido')
+if not os.getenv('DATABASE_URL'):
+    st.caption('Contador local: no Streamlit Cloud, configure PostgreSQL para sobreviver a reinícios da instância.')
+with st.expander('Configurar último número interno'):
+    st.caption(f'Último configurado: {ultimo:08d}. Reduzir esse valor não reutiliza números já reservados.')
+    with st.form('contador'):
+        novo=st.number_input('Último número',0,99999999,int(ultimo),step=1)
+        if st.form_submit_button('Salvar último número'):
+            try:
+                editar(int(novo)); st.rerun()
+            except Exception: st.error('Não foi possível salvar o contador.')
+with st.expander('Modelo de referência 30995'):
+    st.download_button('Baixar PPTX base com marcações', (HERE/'modelo.pptx').read_bytes(),'modelo_30995.pptx')
+    st.caption('A prévia com dados estimados usa o mesmo PPTX e exibe TESTE no campo de protocolo.')
+    st.download_button('Baixar exemplo preenchido (dados fictícios)', (HERE/'exemplo_TESTE_30995.pptx').read_bytes(),'exemplo_TESTE_30995.pptx')
 a,b=st.columns([2,1]);
 with a:
     ids=sorted(schools,key=lambda k:norm(schools[k]['cliente']))
@@ -94,22 +141,24 @@ if not os.getenv('GOOGLE_ROUTES_API_KEY'):
 
 st.subheader('Fila de coletas')
 if not fila: st.caption('As escolas adicionadas aparecem aqui.')
-for i,r in enumerate(fila):
+ordenada=sorted(fila,key=lambda r:r['dia'])
+for i,r in enumerate(ordenada):
     sch=schools[r['id']]; c,d,e=st.columns([2.5,1,.7]);
     with c:
-        st.text(f"{base+i:08d} · {sch['cliente']}")
+        st.text(f"{i+1:02d} · {sch['cliente']}")
         st.caption(endereco(sch))
         if not sch['cep']: st.caption('CEP não informado na fonte.')
     with d: st.write(r['dia'].strftime('%d/%m/%Y'))
     with e:
         if st.button('Remover',key=f"rm-{r['id']}-{r['dia']}"):
-            fila.pop(i); st.rerun()
-assinatura=(base,tuple((r['id'],r['dia']) for r in fila))
+            fila.remove(r); st.rerun()
+assinatura=tuple((r['id'],r['dia']) for r in ordenada)
 if st.button('Calcular programação do lote',disabled=not fila,type='primary'):
     if base+len(fila)-1>99999999: st.error('A sequência ultrapassa oito dígitos.')
     else:
         with st.spinner('Conferindo rotas e calendário…'):
-            result=avaliar(fila,base,FERIADOS_2026,schools)
+            result=avaliar(ordenada,FERIADOS_2026,schools)
+        st.session_state.pop('arquivo_lote',None)
         st.session_state['result']=(assinatura,result)
 if st.session_state.get('result',(None,))[0]==assinatura:
     result=st.session_state['result'][1]
@@ -123,8 +172,17 @@ if st.session_state.get('result',(None,))[0]==assinatura:
                 st.write(f"Coleta **{r['coleta']:%H:%M}** · Entrada **{r['entrada']:%H:%M}** · Rota **{r['rota']} min**")
                 st.write(f"Término: **{r['fim_inicio']:%d/%m %H:%M}** a **{r['fim_limite']:%d/%m %H:%M}**")
             st.link_button('Conferir origem e destino no mapa',r['mapa'],key='mapa-'+r['numero'])
-    out=BytesIO()
-    with ZipFile(out,'w',ZIP_DEFLATED) as z:
-        for r in result: z.writestr(f"planejamento_{r['numero']}.pdf",pdf(r))
-    st.download_button('Baixar programação do lote (ZIP)',out.getvalue(),'planejamento_coletas.zip','application/zip')
+    st.caption('A numeração definitiva do lote só é gravada ao gerar o ZIP. Os PPTX de teste só são criados para itens sem pendências.')
+    if st.session_state.get('arquivo_lote',(None,))[0]!=assinatura:
+        if st.button('Gerar ZIP e registrar referências'):
+            try:
+                primeiro,zip_bytes=reservar_e_gerar(len(result),lambda b:empacotar(result,b))
+                st.session_state['arquivo_lote']=(assinatura,primeiro,zip_bytes)
+                st.rerun()
+            except ValueError as e: st.error(str(e))
+            except Exception: st.error('Não foi possível gerar o lote. O contador não foi avançado.')
+    if st.session_state.get('arquivo_lote',(None,))[0]==assinatura:
+        _,primeiro,zip_bytes=st.session_state['arquivo_lote']
+        st.success(f'Referências reservadas: {primeiro:08d} a {primeiro+len(result)-1:08d}.')
+        st.download_button('Baixar lote (ZIP)',zip_bytes,'coletas_e_testes_30995.zip','application/zip')
 st.caption('Cadastro inicial: SEDU-ES 2025 e SEME Vitória. Calendário de Vitória de 2026. A programação não substitui registros reais do HSL.')

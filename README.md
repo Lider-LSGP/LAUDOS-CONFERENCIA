@@ -1,20 +1,11 @@
-# Coletas em lote • modelo 30995
+# PPTX em lote — modelo 30995
 
-Interface em uma tela: pesquise escolas, selecione a data e inclua na fila. A fila é ordenada por data de execução antes da geração; em datas iguais, mantém a ordem de inclusão. A numeração interna é sequencial, sem imitar protocolos do HSL. O ZIP contém fichas de planejamento e, nos itens sem pendência, PPTX de teste no modelo 30995. Em cada PPTX, apenas os trechos originalmente vermelhos são preenchidos e passam a preto, e o campo do protocolo diz TESTE. Não são laudos nem registros de execução. A interface também fornece o modelo marcado e um exemplo fictício, sem depender da API de rotas.
+Selecione escolas do cadastro e uma data de execução; adicione à fila. A data informada vai para o campo de coleta. Gere um ZIP com um PPTX por item, ordenado por data. Não há planejamento, rota, upload de planilha nem upload de modelo. O PPTX base está incorporado. Apenas os 18 trechos originalmente em vermelho são alterados e passam a preto. O conteúdo fixo, inclusive os resultados analíticos, não é adaptado à amostra. Confira os registros e valide com o emissor antes de usar como laudo. O protocolo e demais datas/horas são opcionais na revisão: use apenas dados registrados. Na falta deles, o arquivo recebe o sufixo `para_conferencia` e os campos ficam com PENDENTE ou travessão.
 
-## Instalação e persistência
+A relação de endereços e a edição ficam dentro do app. Itens com endereço incompleto não são exportados; os demais seguem normalmente. Cadastro inicial: rede estadual de 2025 e rede municipal EMEF/CMEI de Vitória, não todo o ES. Formato: `LOGRADOURO (Nº NÚMERO), - Bairro  -  Cidade - ES - CEP: 00000-000`. A planilha de pendências fornecida junto ao projeto é um retrato inicial; as correções feitas na interface aparecem na relação do próprio app.
 
-1. Extraia o ZIP e coloque os arquivos na raiz de um repositório privado. Configure o app como privado, pois o modelo contém os dados do relatório de referência. No Streamlit Community Cloud selecione `app.py`.
-2. Configure `DATABASE_URL` nos segredos de nível raiz do Streamlit com a conexão de um PostgreSQL persistente, ou como variável de ambiente. Use SSL conforme o provedor. O banco cria a tabela `coleta_counter` no primeiro uso. Mantenha o mesmo banco entre atualizações e faça backup. Não publique credenciais.
-3. Configure `GOOGLE_ROUTES_API_KEY` nos segredos de nível raiz (ou variável de ambiente) para planejamento automático. A API usa endereços e estima percurso de carro sem trânsito. Sem chave, os itens ficam pendentes, mas o exemplo fictício continua disponível.
-4. Localmente: `pip install -r requirements.txt` e `streamlit run app.py`. Sem PostgreSQL, usa SQLite local no arquivo `contador.sqlite3` (ou caminho `CONTADOR_DB`). Esse modo não garante persistência no Community Cloud após recriação da instância.
+## Instalação
 
-A referência inicial padrão é `00030995` (último configurado: `00030994`). O operador pode editar o último número na interface; reduzir o valor não reutiliza referências reservadas. Só gerar ZIP avança o contador, inclusive para fichas com pendências; apenas calcular horários ou baixar o mesmo ZIP não avança. Fila e ZIP atual ficam na sessão; só o contador fica no banco. Use o banco de uma única operação e restrinja o acesso à interface.
+Coloque os arquivos do ZIP na raiz de um repositório privado e escolha `app.py` no Streamlit Community Cloud. Mantenha o app privado: o modelo incorpora dados do documento de referência. No Cloud, configure `DATABASE_URL` nos segredos de nível raiz com um PostgreSQL persistente. Sem essa configuração o app usa SQLite (`cadastro.sqlite3` por padrão), que funciona localmente, mas pode ser perdido se o Cloud recriar o disco. Não publique o banco ou credenciais no GitHub. A fila fica na sessão.
 
-## Modelo e cadastro
-
-`modelo.pptx` é o arquivo marcado utilizado para este mapeamento. Não substitua sem revisar o mapeamento e o hash. Use PowerPoint com as fontes originais e confira nomes/endereços longos antes de exportar para PDF. O projeto inclui uma base inicial com 486 unidades (rede estadual e EMEFs/CMEIs de Vitória), que não cobre todo o estado; o calendário integrado cobre Vitória em 2026. Horários são estimativas e o conteúdo fixo do modelo é meramente ilustrativo na prévia.
-
-Fontes: [SEDU-ES](https://dados.es.gov.br/dataset/05f98028-92ba-45ca-9210-cb000b03c979/resource/5dd7951a-51c0-40f6-8809-14690b1b69a5), [EMEFs](https://www.vitoria.es.gov.br/seme/escolas-municipais-de-ensino-fundamental), [CMEIs](https://www.vitoria.es.gov.br/seme/centros-municipais-de-educacao-infantil), [calendário de Vitória](https://www.vitoria.es.gov.br/empreendedor/calendario-de-feriados-do-municipio).
-
-`python testar.py` testa o exemplo e a sequência local usando banco temporário. Não depende de Google Routes ou PostgreSQL.
+Localmente: `pip install -r requirements.txt` e `streamlit run app.py`. `python verificar.py` valida que somente os trechos autorizados mudam no XML e gera a lista inicial de pendências. Nomes mais longos podem quebrar linha no PowerPoint; confira com as fontes originais instaladas.

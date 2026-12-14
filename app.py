@@ -1,14 +1,19 @@
 from datetime import date
-from io import BytesIO
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
 import pandas as pd
 import streamlit as st
-from motor import render_template
+import os
+from agenda import FERIADOS_2026
+from contador import ler, editar, reservar_e_gerar
+from integracao import simular, previsto, pacote
+from rotas import estimate
+
+@st.cache_data(ttl=3600,show_spinner=False)
+def consultar(origem, destino):
+    return estimate(origem,destino=destino)
 from cadastro import campos, formatar, carregar, salvar
 
 ROOT=Path(__file__).resolve().parent
-HASH='555b9b6c7cd03b5e6a04bcb0d7420d9d87d07b9819aabc3551f8884acbff4dd8'
 TEMPLATE=(ROOT/'modelo.pptx').read_bytes()
 
 st.set_page_config(page_title='Laudos em lote',page_icon='💧',layout='wide')
@@ -23,6 +28,23 @@ except Exception:
 ids=sorted(schools,key=lambda k:schools[k]['cliente'].casefold())
 label=lambda k:f"{schools[k]['cliente']} · {schools[k]['cidade']} · {k}"
 fila=st.session_state.setdefault('fila',[])
+try:
+    ultimo,teto=ler()
+except Exception:
+    st.error('Banco do contador indisponível. Nenhum número alternativo será usado.'); st.stop()
+st.metric('Próxima referência interna',f'{max(ultimo,teto)+1:08d}' if max(ultimo,teto)<99999999 else 'Limite atingido')
+with st.expander('Configurações do lote e do laboratório'):
+    st.caption('Referências internas não são protocolos do HSL. Um ajuste para baixo não reutiliza referências já gravadas.')
+    if not os.getenv('DATABASE_URL'): st.caption('SQLite local. No Streamlit Cloud, configure PostgreSQL para persistência entre reinícios.')
+    with st.form('contagem'):
+        novo=st.number_input('Último número interno',0,99999999,ultimo,step=1)
+        if st.form_submit_button('Salvar número'):
+            try: editar(int(novo)); st.rerun()
+            except Exception: st.error('Não foi possível salvar o número.')
+    extra=st.text_area('Fechamentos adicionais do HSL (AAAA-MM-DD, um por linha)')
+    st.caption('Estudo de volume: 00030057 → 00030995 = avanço de 938 em 48 dias corridos (19,54 números/dia). Essa média não reserva protocolos nem determina números livres.')
+try: fechados=FERIADOS_2026|{date.fromisoformat(x.strip()) for x in extra.splitlines() if x.strip()}
+except ValueError: st.error('Use AAAA-MM-DD nos fechamentos adicionais.'); st.stop()
 a,b=st.columns([2,1])
 with a:
     choix=st.multiselect('Pesquisar e selecionar escolas',ids,format_func=label,placeholder='Digite o nome da escola')
@@ -57,6 +79,18 @@ with st.expander('Corrigir ou completar endereço'):
         st.caption(formatar(schools[k]))
 
 st.subheader('Lote em ordem de data')
+modo=st.radio('Preenchimento',['Simular horários no PPTX','Usar registros reais'],horizontal=True)
+fingerprint=repr((sorted(fila,key=lambda r:r[1]),[(k,schools[k]) for k,_ in fila],sorted(fechados)))
+if modo.startswith('Simular'):
+    st.caption('Saída única: PPTX 30995 com aviso visível de prévia. A simulação não representa registros do HSL.')
+    if not os.getenv('GOOGLE_ROUTES_API_KEY'): st.info('Configure GOOGLE_ROUTES_API_KEY uma vez no servidor para calcular rotas. Nenhuma duração será presumida.')
+    if st.button('Calcular rotas e horários',disabled=not fila):
+        st.session_state.pop('saida',None)
+        with st.spinner('Calculando rotas e janelas do laboratório…'):
+            st.session_state['simulacao']=(fingerprint,simular(fila,schools,fechados,consultar))
+    sim=st.session_state.get('simulacao',(None,{})); calculos=sim[1] if sim[0]==fingerprint else {}
+else: calculos={}
+protocolo_vistos=set()
 st.caption('O arquivo será preenchido com a escola, endereço e data de coleta. Informe protocolo e demais datas/horas somente se constarem nos registros. O protocolo sem confirmação sai como PENDENTE; as demais datas e horas faltantes saem com traço, nunca com dados do exemplo.')
 rows=[]
 for i,(k,d) in enumerate(sorted(fila,key=lambda a:a[1]),1):
@@ -68,9 +102,19 @@ for i,(k,d) in enumerate(sorted(fila,key=lambda a:a[1]),1):
             fila.remove((k,d)); st.session_state.pop('saida',None); st.rerun()
         v={f:s[f].strip() for f in campos}
         v.update(cliente=s['cliente'],amostra=s['amostra'],coleta_dia=d.strftime('%d/%m/%Y'))
-        with st.popover('Adicionar dados já registrados'):
+        if modo.startswith('Simular'):
+            p=calculos.get((k,d),{})
+            if 'fim' not in p:
+                erro=p.get('erro','Calcule a rota e os horários primeiro.')
+                st.warning(erro); missing.append(erro)
+            else:
+                v=previsto(v,p)
+                st.write(f"Rota: {p['minutos']} min · {p['km']:.1f} km | Coleta {p['coleta']:%H:%M} → entrada {p['entrada']:%H:%M} | Término {p['fim']:%d/%m/%Y %H:%M} | Emissão {p['emissao']:%d/%m/%Y}")
+        else:
             n=st.text_input('Protocolo do HSL (8 dígitos)',key=key+':n').strip()
-            if n and not (len(n)==8 and n.isascii() and n.isdigit()): missing.append('protocolo inválido')
+            if n and (not (len(n)==8 and n.isascii() and n.isdigit()) or n in protocolo_vistos):
+                missing.append('protocolo inválido ou repetido'); st.warning('Protocolo inválido ou repetido no lote.')
+            if n: protocolo_vistos.add(n)
             v['numero']=n or 'PENDENTE'
             for f,title in [('coleta_hora','Hora da coleta'),('entrada_hora','Hora de início')]:
                 t=st.time_input(title,value=None,key=key+f); v[f]=t.strftime('%H:%M') if t is not None else '—'
@@ -78,21 +122,17 @@ for i,(k,d) in enumerate(sorted(fila,key=lambda a:a[1]),1):
                 t=st.date_input(title,value=None,key=key+f,format='DD/MM/YYYY'); v[f]=t.strftime('%d/%m/%y' if f.startswith('analise_') else '%d/%m/%Y') if t is not None else '—'
         rows.append((i,k,d,v,missing))
 if not rows: st.info('Adicione escolas à fila para gerar os PPTX.')
-assinatura=repr(rows)
-if st.button('Gerar lote PPTX',type='primary',disabled=not rows):
+assinatura=repr((modo,rows))
+if st.button('Gerar lote PPTX',type='primary',disabled=not rows or st.session_state.get('saida',(None,))[0]==assinatura):
     st.session_state.pop('saida',None)
     ready=[r for r in rows if not r[-1]]
-    if len(ready)!=len(rows): st.warning('Itens com pendências no cadastro ou protocolo inválido não foram exportados.')
+    if len(ready)!=len(rows): st.warning('Os itens com pendências não foram exportados nem numerados.')
     if ready:
         try:
-            buf=BytesIO()
-            with ZipFile(buf,'w',ZIP_DEFLATED) as z:
-                for i,k,d,values,_ in ready:
-                    draft=any(v in ('PENDENTE','—') for v in values.values())
-                    name=f'{i:02d}_{d.isoformat()}_{k}'+('_para_conferencia' if draft else '')+'.pptx'
-                    z.writestr(name,render_template(TEMPLATE,values,HASH))
-            st.session_state['saida']=(assinatura,buf.getvalue(),len(ready))
-        except Exception as e: st.error(f'Não foi possível gerar os PPTX: {e}')
+            itens=[(k,d,values,True) for _,k,d,values,_ in ready]
+            _,zip_bytes=reservar_e_gerar(len(itens),lambda b:pacote(TEMPLATE,itens,b))
+            st.session_state['saida']=(assinatura,zip_bytes,len(itens)); st.rerun()
+        except Exception: st.error('Não foi possível gerar o lote. Verifique o banco e o modelo antes de repetir.')
 saida=st.session_state.get('saida')
 if saida and saida[0]==assinatura: st.download_button(f'Baixar ZIP ({saida[2]} PPTX)',saida[1],'laudos_30995.zip','application/zip')
 st.caption('Os resultados fixos do modelo não mudam. Antes de usar o arquivo como laudo, confira se correspondem à amostra e valide com o emissor.')

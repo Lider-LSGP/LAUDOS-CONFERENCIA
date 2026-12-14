@@ -1,0 +1,24 @@
+FONTES DO MODELO 30995
+======================
+Coloque aqui os arquivos .ttf/.ttc usados pelo modelo. O app instala tudo
+sozinho no arranque (fonts.py) e usa cada arquivo como está.
+
+Já incluído:
+  calibrib.ttf   Calibri Bold        (original)
+  calibrii.ttf   Calibri Italic      (original)
+  cambria.ttc    Cambria Regular     (original)
+  cambriab.ttf   Cambria Bold        (original)
+  arial.ttf      Arial Regular       (original)
+  arialbd.ttf    Arial Bold          (original)
+  times.ttf      Times New Roman     (original)
+  timesbd.ttf    Times New Roman Bold(original)
+
+FALTA apenas:
+  calibri.ttf    Calibri Regular
+Copie de C:\Windows\Fonts\calibri.ttf e coloque nesta pasta. Sem ele, o texto
+em Calibri normal é composto com os contornos da Carlito (mesma largura, mesmo
+espaçamento, desenho praticamente igual), mas não é o arquivo original.
+
+O que NÃO precisa enviar: as substituas usadas quando falta um arquivo são
+instaladas pelo packages.txt (fonts-crosextra-carlito, fonts-crosextra-caladea,
+fonts-liberation).

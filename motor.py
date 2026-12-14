@@ -4,6 +4,7 @@ from zipfile import ZipFile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from hashlib import sha256
+import shutil
 import subprocess
 from lxml import etree as E
 from encaixe import encaixar
@@ -101,7 +102,11 @@ def render_template(data,values,expected_hash):
     return out.getvalue()
 
 def to_pdf(data):
+    from fonts import registrar
+    registrar()
+    exe=shutil.which('libreoffice') or shutil.which('soffice')
+    if not exe: raise RuntimeError('Instale o LibreOffice Impress no servidor.')
     with TemporaryDirectory() as t:
         p=Path(t); (p/'modelo.pptx').write_bytes(data)
-        subprocess.run(['libreoffice',f'-env:UserInstallation={(p/"lo").as_uri()}','--headless','--convert-to','pdf','--outdir',t,str(p/'modelo.pptx')],check=True,capture_output=True,timeout=75)
+        subprocess.run([exe,f'-env:UserInstallation={(p/"lo").as_uri()}','--headless','--convert-to','pdf:impress_pdf_Export','--outdir',t,str(p/'modelo.pptx')],check=True,capture_output=True,timeout=120)
         return (p/'modelo.pdf').read_bytes()

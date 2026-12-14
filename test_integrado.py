@@ -45,8 +45,7 @@ class Integrado(unittest.TestCase):
           with ZipFile(BytesIO(z.read(nome))) as dst:
             x,y=[E.fromstring(f.read(SLIDE)) for f in (src,dst)]
             aviso=y.find('.//p:cNvPr[@name="Aviso de revisão"]',N)
-            self.assertIsNotNone(aviso)
-            shape=aviso.getparent().getparent(); shape.getparent().remove(shape)
+            self.assertIsNone(aviso)
             changes=0
             for a,b in zip(x.findall('.//a:r',N),y.findall('.//a:r',N),strict=True):
                 c=a.find('a:rPr/a:solidFill/a:srgbClr',N)

@@ -5,7 +5,9 @@ import streamlit as st
 import os
 from agenda import FERIADOS_2026
 from contador import ler, editar, reservar_e_gerar
-from integracao import simular, previsto, pacote
+from integracao import simular, previsto, pacote, pacote_pdf
+from io import BytesIO
+from zipfile import ZipFile
 from rotas import LAB, origem, mapa, carregar_rotas, salvar_rotas, consultar, detalhe
 from expediente import carregar_expedientes, EXPEDIENTE_PADRAO
 from carga_operacional import aplicar_csv, modelo_csv
@@ -113,7 +115,7 @@ st.subheader('Lote em ordem de data')
 modo=st.radio('Preenchimento',['Simular horários no PPTX','Usar registros reais'],horizontal=True)
 fingerprint=repr((sorted(fila,key=lambda r:r[1]),[(k,schools[k]) for k,_ in fila],sorted(fechados),sorted(rotas.items()),expedientes))
 if modo.startswith('Simular'):
-    st.caption('Saída única: PPTX 30995 com aviso visível de prévia. A simulação não representa registros do HSL.')
+    st.caption('Saída: PPTX 30995 e PDF sem scanner. Na simulação, o campo do protocolo indica PRÉVIA; os horários não são registros do HSL.')
     st.caption('Os minutos estimados aparecem no lote. Sem uma janela específica da escola, a simulação usa o expediente do HSL; não confirma o funcionamento real da escola.')
     recalcular=st.button('Recalcular horários',disabled=not fila)
     if fila and (recalcular or st.session_state.get('simulacao',(None,))[0]!=fingerprint):
@@ -159,6 +161,7 @@ if not rows: st.info('Adicione escolas à fila para gerar os PPTX.')
 assinatura=repr((modo,rows))
 if st.button('Gerar lote PPTX',type='primary',disabled=not rows or st.session_state.get('saida',(None,))[0]==assinatura):
     st.session_state.pop('saida',None)
+    st.session_state.pop('saida_pdf',None)
     ready=[r for r in rows if not r[-1]]
     if len(ready)!=len(rows): st.warning('Os itens com pendências não foram exportados nem numerados.')
     if ready:
@@ -168,5 +171,19 @@ if st.button('Gerar lote PPTX',type='primary',disabled=not rows or st.session_st
             st.session_state['saida']=(assinatura,zip_bytes,len(itens)); st.rerun()
         except Exception: st.error('Não foi possível gerar o lote. Verifique o banco e o modelo antes de repetir.')
 saida=st.session_state.get('saida')
-if saida and saida[0]==assinatura: st.download_button(f'Baixar ZIP ({saida[2]} PPTX)',saida[1],'laudos_30995.zip','application/zip')
+if saida and saida[0]==assinatura:
+    st.download_button(f'Baixar ZIP ({saida[2]} PPTX)',saida[1],'laudos_30995_pptx.zip','application/zip')
+    pdf_cache=st.session_state.get('saida_pdf',(None,None))
+    if pdf_cache[0] is not saida[1] and st.button('Preparar PDFs do lote'):
+        try:
+            with st.spinner('Convertendo os mesmos PPTX para PDF…'):
+                pdf_cache=(saida[1],pacote_pdf(saida[1]))
+                st.session_state['saida_pdf']=pdf_cache
+        except (RuntimeError,OSError,ValueError) as e:
+            st.error(f'Não foi possível preparar os PDFs: {e} O ZIP de PPTX continua disponível.')
+    if pdf_cache[0] is saida[1]:
+        st.download_button(f'Baixar ZIP ({saida[2]} PDF)',pdf_cache[1],'laudos_30995_pdf.zip','application/zip')
+        with ZipFile(BytesIO(pdf_cache[1])) as z:
+            nome=st.selectbox('PDF individual',z.namelist(),key='pdf_individual')
+            st.download_button(f'Baixar {nome}',z.read(nome),nome,'application/pdf')
 st.caption('Os resultados fixos do modelo não mudam. Antes de usar o arquivo como laudo, confira se correspondem à amostra e valide com o emissor.')

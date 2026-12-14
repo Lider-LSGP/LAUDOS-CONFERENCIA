@@ -6,8 +6,8 @@ import os
 from agenda import FERIADOS_2026
 from contador import ler, editar, reservar_e_gerar
 from integracao import simular, previsto, pacote
-from rotas import LAB, origem, mapa, carregar_rotas, salvar_rotas, consultar
-from expediente import carregar_expedientes
+from rotas import LAB, origem, mapa, carregar_rotas, salvar_rotas, consultar, detalhe
+from expediente import carregar_expedientes, EXPEDIENTE_PADRAO
 from carga_operacional import aplicar_csv, modelo_csv
 from cadastro import campos, formatar, carregar, salvar
 
@@ -16,11 +16,11 @@ TEMPLATE=(ROOT/'modelo.pptx').read_bytes()
 
 st.set_page_config(page_title='Laudos em lote',page_icon='💧',layout='wide')
 st.title('Laudos em lote')
-st.caption('Selecione as escolas e a data da execução. Baixe os PPTX preenchidos no modelo 30995.')
+st.caption('Selecione as escolas e a data da execução. Os trajetos estão integrados. HSL: seg–sex, 08h–12h e 13h–17h.')
 schools=pd.read_csv(ROOT/'escolas.csv',dtype=str,keep_default_na=False).set_index('id').to_dict('index')
 try:
     rotas=carregar_rotas()
-    expedientes=carregar_expedientes()
+    expedientes=dict.fromkeys(schools,EXPEDIENTE_PADRAO) | carregar_expedientes()
     for k,v in carregar().items():
         if k in schools: schools[k].update(v)
 except Exception:
@@ -93,6 +93,7 @@ with st.expander('Cadastro operacional — atualização em lote'):
 
 with st.expander('Tempos de deslocamento • sem API'):
     st.caption('Destino cadastrado: '+LAB)
+    st.download_button('Baixar relação completa de tempos e fontes',(ROOT/'rotas_escolas.csv').read_bytes(),'rotas_escolas.csv','text/csv')
     st.write(f"{sum((origem(s),LAB) in rotas and (LAB,origem(s)) in rotas for s in schools.values())} de {len(schools)} escolas com os dois sentidos cadastrados.")
     rk=st.selectbox('Escola para consultar ou cadastrar tempo',[None]+ids,format_func=lambda k:label(k) if k else 'Selecione a escola',key='rota_escola')
     if rk:
@@ -113,7 +114,7 @@ modo=st.radio('Preenchimento',['Simular horários no PPTX','Usar registros reais
 fingerprint=repr((sorted(fila,key=lambda r:r[1]),[(k,schools[k]) for k,_ in fila],sorted(fechados),sorted(rotas.items()),expedientes))
 if modo.startswith('Simular'):
     st.caption('Saída única: PPTX 30995 com aviso visível de prévia. A simulação não representa registros do HSL.')
-    st.caption('Os minutos aparecem ao selecionar as escolas. Horários simulados exigem janela escolar cadastrada e respeito ao calendário do HSL.')
+    st.caption('Os minutos estimados aparecem no lote. Sem uma janela específica da escola, a simulação usa o expediente do HSL; não confirma o funcionamento real da escola.')
     recalcular=st.button('Recalcular horários',disabled=not fila)
     if fila and (recalcular or st.session_state.get('simulacao',(None,))[0]!=fingerprint):
         st.session_state.pop('saida',None)
@@ -129,7 +130,7 @@ for i,(k,d) in enumerate(sorted(fila,key=lambda a:a[1]),1):
     with st.expander(f'{i:02d} · {d:%d/%m/%Y} · {s["cliente"]}',expanded=True):
         st.text(formatar(s))
         dur=rotas.get((origem(s),LAB))
-        st.caption(f'Sentido escola → HSL: {dur[0]} min cadastrados.' if dur else 'Tempo escola → HSL ainda não cadastrado.')
+        st.caption(f'Escola → HSL: {dur[0]} min estimados. {detalhe(k,origem(s),dur)}' if dur else 'Sem estimativa para o endereço atual.')
         if missing: st.warning('Endereço incompleto: '+', '.join(missing)+'. Complete acima antes da exportação.')
         if st.button('Remover da fila',key='rm:'+key):
             fila.remove((k,d)); st.session_state.pop('saida',None); st.rerun()
@@ -142,7 +143,7 @@ for i,(k,d) in enumerate(sorted(fila,key=lambda a:a[1]),1):
                 st.warning(erro); missing.append(erro)
             else:
                 v=previsto(v,p)
-                st.write(f"Rota: {p['minutos']} min cadastrados | Coleta {p['coleta']:%H:%M} → entrada {p['entrada']:%H:%M} | Término {p['fim']:%d/%m/%Y %H:%M} | Emissão {p['emissao']:%d/%m/%Y}")
+                st.write(f"Rota: {p['minutos']} min estimados | Coleta {p['coleta']:%H:%M} → entrada {p['entrada']:%H:%M} | Término {p['fim']:%d/%m/%Y %H:%M} | Emissão {p['emissao']:%d/%m/%Y}")
         else:
             n=st.text_input('Protocolo do HSL (8 dígitos)',key=key+':n').strip()
             if n and (not (len(n)==8 and n.isascii() and n.isdigit()) or n in protocolo_vistos):

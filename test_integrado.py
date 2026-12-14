@@ -21,8 +21,8 @@ class Integrado(unittest.TestCase):
         chamadas.append((a,b)); return (6,2.2)
     janela=dict(dias=['09:50-11:00;14:30-16:00']*5+['',''],fechamentos='',fonte='Teste sintético')
     expedientes={k:janela for k,_ in fila}
-    self.assertIn('não cadastrada',simular([fila[0]],escolas,FERIADOS_2026,rota,{})[fila[0]]['erro'])
-    self.assertEqual(chamadas,[])
+    self.assertIn('fim',simular([fila[0]],escolas,FERIADOS_2026,rota,{})[fila[0]])
+    chamadas.clear()
     r=simular(fila,escolas,FERIADOS_2026,rota,expedientes)
     self.assertEqual(list(r),[fila[1],fila[0],fila[2]])
     self.assertEqual(len(chamadas),4)

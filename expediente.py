@@ -1,6 +1,10 @@
 from datetime import time,date
 import re,json
 from cadastro import banco
+from agenda import JORNADA
+
+HORARIO_PADRAO=';'.join(f'{a:%H:%M}-{b:%H:%M}' for a,b in JORNADA)
+EXPEDIENTE_PADRAO=dict(dias=[HORARIO_PADRAO]*5+['',''],fechamentos='',fonte='Padrão de simulação: expediente do HSL; não é confirmação da escola')
 
 def validar(texto):
     turnos=[]
@@ -33,7 +37,7 @@ def salvar_expediente(k,dados):
         db.execute(f'INSERT INTO expediente_30995 VALUES ({q},{q}) ON CONFLICT (escola) DO UPDATE SET dados=excluded.dados',(k,json.dumps(dados,ensure_ascii=False)))
 
 def turnos_escola(conf,dia):
-    if not conf: raise ValueError('Janela de recebimento da equipe na escola não cadastrada.')
+    if not conf: conf=EXPEDIENTE_PADRAO
     if dia.isoformat() in conf['fechamentos'].split(): raise ValueError('Escola fechada nessa data.')
     janela=conf['dias'][dia.weekday()]
     if not janela.strip(): raise ValueError('Escola sem janela de coleta neste dia da semana.')

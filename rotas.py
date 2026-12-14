@@ -1,4 +1,26 @@
 from urllib.parse import urlencode
+from pathlib import Path
+import csv
+from functools import lru_cache
+
+@lru_cache(maxsize=1)
+def tabela_rotas():
+    with Path(__file__).with_name('rotas_escolas.csv').open(encoding='utf-8-sig',newline='') as f:
+        return {r['id']:r for r in csv.DictReader(f)}
+
+def rotas_embutidas():
+    out={}
+    for r in tabela_rotas().values():
+        a=r['endereco']
+        out[a,LAB]=int(r['escola_hsl_min']),float(r['escola_hsl_km'])
+        out[LAB,a]=int(r['hsl_escola_min']),float(r['hsl_escola_km'])
+    return out
+
+def detalhe(k,endereco,rota):
+    r=tabela_rotas().get(k)
+    if rota and rota[1] is None: return 'Tempo ajustado no cadastro'
+    if not r or r['endereco']!=endereco: return 'Endereço alterado: o tempo anterior não é reaproveitado'
+    return f"{r['metodo']} · {r['precisao']} · sem garantia de trânsito"
 from cadastro import banco
 
 LAB='Rua Doutor Américo de Oliveira, 120, loja 02, Consolação, Vitória, ES, CEP 29045-560, Brasil'
@@ -21,7 +43,7 @@ def mapa(a,b):
 def carregar_rotas():
     with banco() as (db,_):
         db.execute('CREATE TABLE IF NOT EXISTS rotas_30995 (origem TEXT NOT NULL, destino TEXT NOT NULL, minutos INTEGER NOT NULL, PRIMARY KEY(origem,destino))')
-        return PADRAO | {(a,b):(m,None) for a,b,m in db.execute('SELECT origem,destino,minutos FROM rotas_30995')}
+        return rotas_embutidas() | {(a,b):(m,None) for a,b,m in db.execute('SELECT origem,destino,minutos FROM rotas_30995')}
 
 def salvar_rotas(escola,ida,volta):
     if any(not isinstance(m,int) or not 1<=m<=360 for m in (ida,volta)):
@@ -34,5 +56,5 @@ def salvar_rotas(escola,ida,volta):
 def consultar(rotas,a,b):
     if (a,b) not in rotas:
         sentido='escola → HSL' if b==LAB else 'HSL → próxima escola'
-        raise ValueError(f'Sem tempo cadastrado ({sentido}). Preencha em Tempos de deslocamento.')
+        raise ValueError(f'Sem tempo estimado para o endereço atual ({sentido}). Confira o cadastro.')
     return rotas[a,b]

@@ -6,6 +6,10 @@ from tempfile import TemporaryDirectory
 from hashlib import sha256
 import subprocess
 from lxml import etree as E
+from encaixe import encaixar
+
+class ErroDeEncaixe(ValueError):
+    pass
 
 N={'a':'http://schemas.openxmlformats.org/drawingml/2006/main','p':'http://schemas.openxmlformats.org/presentationml/2006/main'}
 SLIDE='ppt/slides/slide1.xml'
@@ -80,9 +84,17 @@ def render_template(data,values,expected_hash):
             runs=s.findall('.//a:r',N)
             red=[(r.find('a:t',N),c) for r in runs if (c:=r.find('a:rPr/a:solidFill/a:srgbClr',N)) is not None and c.get('val')=='FF0000']
             if len(red)!=len(FIELDS.get(ident,[])): raise ValueError('Marcações do modelo não conferem.')
-            for (t,c),k in zip(red,FIELDS.get(ident,[])):
+            if not red: continue
+            edicoes=[]
+            for (t,c),k in zip(red,FIELDS[ident]):
                 val=values[k].strip()
                 if not val or any(not ch.isprintable() for ch in val): raise ValueError(f'Valor inválido: {k}.')
+                edicoes.append((t,k,val))
+            try:
+                ajustados=encaixar(s,edicoes)
+            except ValueError as e:
+                raise ErroDeEncaixe(f'{values["cliente"]}: {e}') from e
+            for (_,c),(t,k,_),val in zip(red,edicoes,ajustados):
                 t.text=val; c.set('val','000000'); seen.add(k)
         if seen!=set(values): raise ValueError('Campos do modelo não conferem.')
         for entry in src.infolist(): dest.writestr(entry,E.tostring(x,encoding='UTF-8',xml_declaration=True) if entry.filename==SLIDE else src.read(entry.filename))

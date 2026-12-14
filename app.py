@@ -6,6 +6,7 @@ import os
 from agenda import FERIADOS_2026
 from contador import ler, editar, reservar_e_gerar
 from integracao import simular, previsto, pacote, pacote_pdf
+from motor import ErroDeEncaixe
 from io import BytesIO
 from zipfile import ZipFile
 from rotas import LAB, origem, mapa, carregar_rotas, salvar_rotas, consultar, detalhe
@@ -169,6 +170,7 @@ if st.button('Gerar lote PPTX',type='primary',disabled=not rows or st.session_st
             itens=[(k,d,values,True) for _,k,d,values,_ in ready]
             _,zip_bytes=reservar_e_gerar(len(itens),lambda b:pacote(TEMPLATE,itens,b))
             st.session_state['saida']=(assinatura,zip_bytes,len(itens)); st.rerun()
+        except ErroDeEncaixe as e: st.error(str(e))
         except Exception: st.error('Não foi possível gerar o lote. Verifique o banco e o modelo antes de repetir.')
 saida=st.session_state.get('saida')
 if saida and saida[0]==assinatura:

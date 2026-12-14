@@ -55,6 +55,14 @@ class Integrado(unittest.TestCase):
                     self.assertEqual(v.get('val'),'000000'); v.set('val','FF0000')
                     b.find('a:t',N).text=a.find('a:t',N).text
             self.assertEqual(changes,18)
+            from copy import deepcopy
+            for a,b in zip(x.findall('.//p:sp',N),y.findall('.//p:sp',N),strict=True):
+                if int(a.find('p:nvSpPr/p:cNvPr',N).get('id')) in FIELDS:
+                    srcprop=a.find('p:txBody/a:bodyPr',N)
+                    dstprop=b.find('p:txBody/a:bodyPr',N)
+                    self.assertEqual(dstprop.get('wrap'),'none')
+                    self.assertIsNotNone(dstprop.find('a:noAutofit',N))
+                    dstprop.getparent().replace(dstprop,deepcopy(srcprop))
             self.assertEqual(E.tostring(x,method='c14n'),E.tostring(y,method='c14n'))
     self.assertIn('erro',simular([('emef-25',date(2026,9,7))],escolas,FERIADOS_2026,rota,expedientes)['emef-25',date(2026,9,7)])
  def test_contador(self):

@@ -10,7 +10,7 @@ from streamlit.testing.v1 import AppTest
 
 class Interface(unittest.TestCase):
     def test_simulacao_exportacao(self):
-        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{'DATABASE_URL':'','CONTADOR_DB':str(Path(d)/'c.sqlite'),'CADASTRO_DB':str(Path(d)/'a.sqlite')}), patch('rotas.estimate',return_value=(6,2.2)):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{'DATABASE_URL':'','CONTADOR_DB':str(Path(d)/'c.sqlite'),'CADASTRO_DB':str(Path(d)/'a.sqlite')}):
             app=AppTest.from_file(str(Path(__file__).with_name('app.py')),default_timeout=20).run()
             def click(label):
                 next(b for b in app.button if b.label==label).click().run()

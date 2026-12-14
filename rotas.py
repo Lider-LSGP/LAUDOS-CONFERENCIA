@@ -1,26 +1,38 @@
-import json, math, os
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from cadastro import banco
 
 LAB='Rua Doutor Américo de Oliveira, 120, loja 02, Consolação, Vitória, ES, CEP 29045-560, Brasil'
 
 def origem(row):
-    parts=[row.get(k,'') for k in ('logradouro','numero_end','bairro','cidade')]
-    return ', '.join([str(p).strip() for p in parts if str(p).strip()]+['ES',row.get('cep',''),'Brasil']).replace(', ,',',')
+    return ', '.join(str(x).strip() for x in [*(row.get(k,'') for k in ('logradouro','numero_end','bairro','cidade')),'ES',row.get('cep',''),'Brasil'] if str(x).strip())
 
-def maps_link(address):
-    return 'https://www.google.com/maps/dir/?'+urlencode(dict(api=1,origin=address,destination=LAB,travelmode='driving'))
+# Estimativas pontuais em mapa, não medições de trânsito ou tempos garantidos.
+ESCOLA_REFERENCIA=origem(dict(logradouro='AVENIDA DESEMBARGADOR SANTOS NEVES',numero_end='91',bairro='SANTA LÚCIA',cidade='Vitória',cep='29056-055'))
+ANISIO=origem(dict(logradouro='RUA AMÉRICA DO SUL',numero_end='100',bairro='RESISTÊNCIA',cidade='Vitória',cep='29032-570'))
+CECILIA=origem(dict(logradouro='RUA PASTOR ROBERTO RABELO',numero_end='680',bairro='MONTE BELO',cidade='Vitória',cep='29053-210'))
+PADRAO={}
+for escola,ida,volta in ((ESCOLA_REFERENCIA,(6,2.2),(12,3.0)),(ANISIO,(16,5.0),(15,5.1)),(CECILIA,(5,1.1),(5,1.1))):
+    PADRAO[escola,LAB]=ida
+    PADRAO[LAB,escola]=volta
 
-def estimate(address, destino=LAB):
-    key=os.environ.get('GOOGLE_ROUTES_API_KEY','')
-    if not key: raise ValueError('A chave Google Routes ainda não foi configurada no servidor.')
-    payload=dict(origin={'address':address},destination={'address':destino},travelMode='DRIVE',routingPreference='TRAFFIC_UNAWARE',regionCode='BR')
-    req=Request('https://routes.googleapis.com/directions/v2:computeRoutes',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json','X-Goog-Api-Key':key,'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,geocodingResults.origin.partialMatch,geocodingResults.destination.partialMatch'})
-    try:
-        with urlopen(req,timeout=12) as res: obj=json.load(res)
-        geo=obj.get('geocodingResults',{})
-        if any(geo.get(k,{}).get('partialMatch') for k in ('origin','destination')): raise ValueError('Correspondência parcial de endereço')
-        route=obj['routes'][0]
-        return math.ceil(float(route['duration'].removesuffix('s'))/60),route['distanceMeters']/1000
-    except Exception:
-        raise ValueError('A estimativa automática não foi obtida com segurança. Confira o endereço no cadastro e tente novamente.') from None
+def mapa(a,b):
+    return 'https://www.google.com/maps/dir/?'+urlencode(dict(api=1,origin=a,destination=b,travelmode='driving'))
+
+def carregar_rotas():
+    with banco() as (db,_):
+        db.execute('CREATE TABLE IF NOT EXISTS rotas_30995 (origem TEXT NOT NULL, destino TEXT NOT NULL, minutos INTEGER NOT NULL, PRIMARY KEY(origem,destino))')
+        return PADRAO | {(a,b):(m,None) for a,b,m in db.execute('SELECT origem,destino,minutos FROM rotas_30995')}
+
+def salvar_rotas(escola,ida,volta):
+    if any(not isinstance(m,int) or not 1<=m<=360 for m in (ida,volta)):
+        raise ValueError('Informe de 1 a 360 minutos em cada direção.')
+    with banco() as (db,q):
+        db.execute('CREATE TABLE IF NOT EXISTS rotas_30995 (origem TEXT NOT NULL, destino TEXT NOT NULL, minutos INTEGER NOT NULL, PRIMARY KEY(origem,destino))')
+        for a,b,m in ((escola,LAB,ida),(LAB,escola,volta)):
+            db.execute(f'INSERT INTO rotas_30995 VALUES ({q},{q},{q}) ON CONFLICT (origem,destino) DO UPDATE SET minutos=excluded.minutos',(a,b,m))
+
+def consultar(rotas,a,b):
+    if (a,b) not in rotas:
+        sentido='escola → HSL' if b==LAB else 'HSL → próxima escola'
+        raise ValueError(f'Sem tempo cadastrado ({sentido}). Preencha em Tempos de deslocamento.')
+    return rotas[a,b]

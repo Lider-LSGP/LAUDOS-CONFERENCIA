@@ -6,11 +6,7 @@ import os
 from agenda import FERIADOS_2026
 from contador import ler, editar, reservar_e_gerar
 from integracao import simular, previsto, pacote
-from rotas import estimate
-
-@st.cache_data(ttl=3600,show_spinner=False)
-def consultar(origem, destino):
-    return estimate(origem,destino=destino)
+from rotas import LAB, origem, mapa, carregar_rotas, salvar_rotas, consultar
 from cadastro import campos, formatar, carregar, salvar
 
 ROOT=Path(__file__).resolve().parent
@@ -21,6 +17,7 @@ st.title('Laudos em lote')
 st.caption('Selecione as escolas e a data da execução. Baixe os PPTX preenchidos no modelo 30995.')
 schools=pd.read_csv(ROOT/'escolas.csv',dtype=str,keep_default_na=False).set_index('id').to_dict('index')
 try:
+    rotas=carregar_rotas()
     for k,v in carregar().items():
         if k in schools: schools[k].update(v)
 except Exception:
@@ -78,16 +75,33 @@ with st.expander('Corrigir ou completar endereço'):
                     except Exception: st.error('Não foi possível salvar o endereço.')
         st.caption(formatar(schools[k]))
 
+with st.expander('Tempos de deslocamento • sem API'):
+    st.caption('Destino cadastrado: '+LAB)
+    st.write(f"{sum((origem(s),LAB) in rotas and (LAB,origem(s)) in rotas for s in schools.values())} de {len(schools)} escolas com os dois sentidos cadastrados.")
+    rk=st.selectbox('Escola para consultar ou cadastrar tempo',[None]+ids,format_func=lambda k:label(k) if k else 'Selecione a escola',key='rota_escola')
+    if rk:
+        endereco_rota=origem(schools[rk])
+        st.link_button('Ver escola → HSL no mapa',mapa(endereco_rota,LAB))
+        st.link_button('Ver HSL → escola no mapa',mapa(LAB,endereco_rota))
+        with st.form('rota:'+rk):
+            ida=st.number_input('Escola → HSL (minutos)',1,360,value=rotas.get((endereco_rota,LAB),(None,None))[0],step=1)
+            volta=st.number_input('HSL → escola (minutos)',1,360,value=rotas.get((LAB,endereco_rota),(None,None))[0],step=1)
+            if st.form_submit_button('Salvar tempos para os próximos lotes'):
+                if ida is None or volta is None: st.error('Preencha os dois tempos consultados.')
+                else:
+                    try: salvar_rotas(endereco_rota,int(ida),int(volta)); st.rerun()
+                    except Exception: st.error('Não foi possível salvar a rota.')
+
 st.subheader('Lote em ordem de data')
 modo=st.radio('Preenchimento',['Simular horários no PPTX','Usar registros reais'],horizontal=True)
-fingerprint=repr((sorted(fila,key=lambda r:r[1]),[(k,schools[k]) for k,_ in fila],sorted(fechados)))
+fingerprint=repr((sorted(fila,key=lambda r:r[1]),[(k,schools[k]) for k,_ in fila],sorted(fechados),sorted(rotas.items())))
 if modo.startswith('Simular'):
     st.caption('Saída única: PPTX 30995 com aviso visível de prévia. A simulação não representa registros do HSL.')
-    if not os.getenv('GOOGLE_ROUTES_API_KEY'): st.info('Configure GOOGLE_ROUTES_API_KEY uma vez no servidor para calcular rotas. Nenhuma duração será presumida.')
+    st.caption('As durações vêm do cadastro. Não há consultas à API de mapas nem estimativas genéricas.')
     if st.button('Calcular rotas e horários',disabled=not fila):
         st.session_state.pop('saida',None)
         with st.spinner('Calculando rotas e janelas do laboratório…'):
-            st.session_state['simulacao']=(fingerprint,simular(fila,schools,fechados,consultar))
+            st.session_state['simulacao']=(fingerprint,simular(fila,schools,fechados,lambda a,b:consultar(rotas,a,b)))
     sim=st.session_state.get('simulacao',(None,{})); calculos=sim[1] if sim[0]==fingerprint else {}
 else: calculos={}
 protocolo_vistos=set()
@@ -109,7 +123,7 @@ for i,(k,d) in enumerate(sorted(fila,key=lambda a:a[1]),1):
                 st.warning(erro); missing.append(erro)
             else:
                 v=previsto(v,p)
-                st.write(f"Rota: {p['minutos']} min · {p['km']:.1f} km | Coleta {p['coleta']:%H:%M} → entrada {p['entrada']:%H:%M} | Término {p['fim']:%d/%m/%Y %H:%M} | Emissão {p['emissao']:%d/%m/%Y}")
+                st.write(f"Rota: {p['minutos']} min cadastrados | Coleta {p['coleta']:%H:%M} → entrada {p['entrada']:%H:%M} | Término {p['fim']:%d/%m/%Y %H:%M} | Emissão {p['emissao']:%d/%m/%Y}")
         else:
             n=st.text_input('Protocolo do HSL (8 dígitos)',key=key+':n').strip()
             if n and (not (len(n)==8 and n.isascii() and n.isdigit()) or n in protocolo_vistos):

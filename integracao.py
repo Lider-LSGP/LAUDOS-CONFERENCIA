@@ -5,11 +5,12 @@ from io import BytesIO
 from zipfile import ZipFile, ZIP_DEFLATED
 from agenda import planejar, somar_util, janelas
 from rotas import origem, LAB
+from expediente import turnos_escola
 from motor import render_template, SLIDE, E, N
 
 HASH='555b9b6c7cd03b5e6a04bcb0d7420d9d87d07b9819aabc3551f8884acbff4dd8'
 
-def simular(fila, escolas, fechados, consultar):
+def simular(fila, escolas, fechados, consultar, expedientes):
     resultados={}; disponivel={}; bloqueados=set()
     for k,d in sorted(fila,key=lambda p:p[1]):
         try:
@@ -17,13 +18,14 @@ def simular(fila, escolas, fechados, consultar):
             if d in bloqueados: raise ValueError('Uma escola anterior desta data está sem programação.')
             s=escolas[k]
             if any(not s[f].strip() for f in ('logradouro','numero_end','bairro','cidade','cep')): raise ValueError('Complete o endereço no cadastro.')
+            turnos=turnos_escola(expedientes.get(k),d)
             addr=origem(s); mins,km=consultar(addr,LAB)
             pronto=disponivel.get(d)
             if pronto is not None: pronto+=timedelta(minutes=consultar(LAB,addr)[0])
-            p=planejar(d,mins,fechados,pronto,10)
+            p=planejar(d,mins,fechados,pronto,10,turnos)
             rng=Random(sha256(f'{k}:{d}'.encode()).digest())
             # Variação reproduzível, sem alterar a data escolhida nem os limites.
-            try: p=planejar(d,mins,fechados,p['coleta']+timedelta(minutes=10*rng.randrange(4)),10)
+            try: p=planejar(d,mins,fechados,p['coleta']+timedelta(minutes=10*rng.randrange(4)),10,turnos)
             except ValueError: pass
             fim=somar_util(p['entrada'],1440+10*rng.randrange(145),fechados)
             em=fim.date()

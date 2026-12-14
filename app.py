@@ -7,6 +7,8 @@ from agenda import FERIADOS_2026
 from contador import ler, editar, reservar_e_gerar
 from integracao import simular, previsto, pacote
 from rotas import LAB, origem, mapa, carregar_rotas, salvar_rotas, consultar
+from expediente import carregar_expedientes
+from carga_operacional import aplicar_csv, modelo_csv
 from cadastro import campos, formatar, carregar, salvar
 
 ROOT=Path(__file__).resolve().parent
@@ -18,6 +20,7 @@ st.caption('Selecione as escolas e a data da execução. Baixe os PPTX preenchid
 schools=pd.read_csv(ROOT/'escolas.csv',dtype=str,keep_default_na=False).set_index('id').to_dict('index')
 try:
     rotas=carregar_rotas()
+    expedientes=carregar_expedientes()
     for k,v in carregar().items():
         if k in schools: schools[k].update(v)
 except Exception:
@@ -31,12 +34,12 @@ except Exception:
     st.error('Banco do contador indisponível. Nenhum número alternativo será usado.'); st.stop()
 st.metric('Próxima referência interna',f'{max(ultimo,teto)+1:08d}' if max(ultimo,teto)<99999999 else 'Limite atingido')
 with st.expander('Configurações do lote e do laboratório'):
-    st.caption('Referências internas não são protocolos do HSL. Um ajuste para baixo não reutiliza referências já gravadas.')
+    st.caption('A base é uma referência interna, não um protocolo do HSL. O app não reutiliza referências já gravadas.')
     if not os.getenv('DATABASE_URL'): st.caption('SQLite local. No Streamlit Cloud, configure PostgreSQL para persistência entre reinícios.')
     with st.form('contagem'):
-        novo=st.number_input('Último número interno',0,99999999,ultimo,step=1)
+        novo=st.number_input('Número-base interno (primeiro desejado)',1,99999999,min(99999999,max(ultimo,teto)+1),step=1)
         if st.form_submit_button('Salvar número'):
-            try: editar(int(novo)); st.rerun()
+            try: editar(int(novo)-1); st.rerun()
             except Exception: st.error('Não foi possível salvar o número.')
     extra=st.text_area('Fechamentos adicionais do HSL (AAAA-MM-DD, um por linha)')
     st.caption('Estudo de volume: 00030057 → 00030995 = avanço de 938 em 48 dias corridos (19,54 números/dia). Essa média não reserva protocolos nem determina números livres.')
@@ -75,6 +78,19 @@ with st.expander('Corrigir ou completar endereço'):
                     except Exception: st.error('Não foi possível salvar o endereço.')
         st.caption(formatar(schools[k]))
 
+with st.expander('Cadastro operacional — atualização em lote'):
+    st.caption('Configuração administrativa, feita uma vez. A operação diária não pede minutos nem expediente.')
+    st.write(f'{len(set(expedientes)&set(schools))} de {len(schools)} escolas com janela de coleta cadastrada.')
+    st.download_button('Baixar tabela das escolas para cadastro operacional',modelo_csv(schools,rotas,expedientes),'cadastro_operacional.csv','text/csv')
+    arq=st.file_uploader('Importar tempos e janelas confirmados de uma vez',type=['csv'])
+    if arq and st.button('Validar e salvar cadastro operacional'):
+        try:
+            qtd=aplicar_csv(arq.getvalue(),schools)
+            st.session_state['cad_operacional_ok']=qtd; st.rerun()
+        except (ValueError, UnicodeError) as e: st.error(str(e))
+        except Exception: st.error('Falha ao gravar cadastro operacional.')
+    if 'cad_operacional_ok' in st.session_state: st.success(f"{st.session_state.pop('cad_operacional_ok')} escola(s) atualizada(s).")
+
 with st.expander('Tempos de deslocamento • sem API'):
     st.caption('Destino cadastrado: '+LAB)
     st.write(f"{sum((origem(s),LAB) in rotas and (LAB,origem(s)) in rotas for s in schools.values())} de {len(schools)} escolas com os dois sentidos cadastrados.")
@@ -94,14 +110,15 @@ with st.expander('Tempos de deslocamento • sem API'):
 
 st.subheader('Lote em ordem de data')
 modo=st.radio('Preenchimento',['Simular horários no PPTX','Usar registros reais'],horizontal=True)
-fingerprint=repr((sorted(fila,key=lambda r:r[1]),[(k,schools[k]) for k,_ in fila],sorted(fechados),sorted(rotas.items())))
+fingerprint=repr((sorted(fila,key=lambda r:r[1]),[(k,schools[k]) for k,_ in fila],sorted(fechados),sorted(rotas.items()),expedientes))
 if modo.startswith('Simular'):
     st.caption('Saída única: PPTX 30995 com aviso visível de prévia. A simulação não representa registros do HSL.')
-    st.caption('As durações vêm do cadastro. Não há consultas à API de mapas nem estimativas genéricas.')
-    if st.button('Calcular rotas e horários',disabled=not fila):
+    st.caption('Os minutos aparecem ao selecionar as escolas. Horários simulados exigem janela escolar cadastrada e respeito ao calendário do HSL.')
+    recalcular=st.button('Recalcular horários',disabled=not fila)
+    if fila and (recalcular or st.session_state.get('simulacao',(None,))[0]!=fingerprint):
         st.session_state.pop('saida',None)
         with st.spinner('Calculando rotas e janelas do laboratório…'):
-            st.session_state['simulacao']=(fingerprint,simular(fila,schools,fechados,lambda a,b:consultar(rotas,a,b)))
+            st.session_state['simulacao']=(fingerprint,simular(fila,schools,fechados,lambda a,b:consultar(rotas,a,b),expedientes))
     sim=st.session_state.get('simulacao',(None,{})); calculos=sim[1] if sim[0]==fingerprint else {}
 else: calculos={}
 protocolo_vistos=set()
@@ -111,6 +128,8 @@ for i,(k,d) in enumerate(sorted(fila,key=lambda a:a[1]),1):
     s=schools[k]; key=f'{k}:{d}'; missing=[nomes[c] for c in campos if not s[c].strip()]
     with st.expander(f'{i:02d} · {d:%d/%m/%Y} · {s["cliente"]}',expanded=True):
         st.text(formatar(s))
+        dur=rotas.get((origem(s),LAB))
+        st.caption(f'Sentido escola → HSL: {dur[0]} min cadastrados.' if dur else 'Tempo escola → HSL ainda não cadastrado.')
         if missing: st.warning('Endereço incompleto: '+', '.join(missing)+'. Complete acima antes da exportação.')
         if st.button('Remover da fila',key='rm:'+key):
             fila.remove((k,d)); st.session_state.pop('saida',None); st.rerun()

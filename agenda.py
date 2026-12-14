@@ -20,7 +20,7 @@ def somar_util(inicio,minutos,fechamentos):
         d+=timedelta(days=1)
     raise ValueError('Sem janela no calendário cadastrado.')
 
-def planejar(d,rota,fechamentos,nao_antes=None,folga=10):
+def planejar(d,rota,fechamentos,nao_antes=None,folga=10,turnos_escolares=None):
     if not 1<=rota<=360: raise ValueError('Duração de rota fora do intervalo de 1 a 360 min.')
     turnos=list(janelas(d,fechamentos))
     if not turnos: raise ValueError('O HSL está fechado nessa data. A data informada não foi alterada.')
@@ -28,6 +28,7 @@ def planejar(d,rota,fechamentos,nao_antes=None,folga=10):
     for minuto in range(8*60,17*60,10):
         coleta=datetime.combine(d,time(minuto//60,minuto%60))
         if coleta<primeiro or not any(a<=coleta<b for a,b in turnos): continue
+        if turnos_escolares is not None and not any(a<=coleta.time()<b for a,b in turnos_escolares): continue
         chegada=coleta+timedelta(minutes=rota+folga)
         entrada=next((max(a,chegada) for a,b in turnos if chegada<b),None)
         if entrada is None or entrada-coleta>timedelta(hours=6): continue

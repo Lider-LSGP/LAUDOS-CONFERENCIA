@@ -19,13 +19,18 @@ class Integrado(unittest.TestCase):
     chamadas=[]
     def rota(a,b):
         chamadas.append((a,b)); return (6,2.2)
-    r=simular(fila,escolas,FERIADOS_2026,rota)
+    janela=dict(dias=['09:50-11:00;14:30-16:00']*5+['',''],fechamentos='',fonte='Teste sintético')
+    expedientes={k:janela for k,_ in fila}
+    self.assertIn('não cadastrada',simular([fila[0]],escolas,FERIADOS_2026,rota,{})[fila[0]]['erro'])
+    self.assertEqual(chamadas,[])
+    r=simular(fila,escolas,FERIADOS_2026,rota,expedientes)
     self.assertEqual(list(r),[fila[1],fila[0],fila[2]])
     self.assertEqual(len(chamadas),4)
     self.assertGreaterEqual(r[fila[2]]['coleta'],r[fila[0]]['entrada']+timedelta(minutes=16))
     itens=[]
     for (k,day),p in r.items():
         self.assertEqual(p['coleta'].minute%10,0)
+        self.assertTrue('09:50'<=p['coleta'].strftime('%H:%M')<'11:00' or '14:30'<=p['coleta'].strftime('%H:%M')<'16:00')
         self.assertTrue(16<= (p['entrada']-p['coleta']).total_seconds()/60 <=360)
         self.assertTrue(1440<=work_minutes(p['entrada'],p['fim'],FERIADOS_2026,{2026})<=2880)
         self.assertEqual(p['coleta'].date(),day)
@@ -52,7 +57,7 @@ class Integrado(unittest.TestCase):
                     b.find('a:t',N).text=a.find('a:t',N).text
             self.assertEqual(changes,18)
             self.assertEqual(E.tostring(x,method='c14n'),E.tostring(y,method='c14n'))
-    self.assertIn('erro',simular([('emef-25',date(2026,9,7))],escolas,FERIADOS_2026,rota)['emef-25',date(2026,9,7)])
+    self.assertIn('erro',simular([('emef-25',date(2026,9,7))],escolas,FERIADOS_2026,rota,expedientes)['emef-25',date(2026,9,7)])
  def test_contador(self):
     from unittest.mock import patch
     with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{'DATABASE_URL':'','CONTADOR_DB':str(Path(tmp)/'test.sqlite3')}):

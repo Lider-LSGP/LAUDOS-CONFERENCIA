@@ -52,16 +52,32 @@ def previsto(v,p):
     retorno.update({f'analise_{i}':p['fim'].strftime('%d/%m/%y') for i in range(1,6)})
     return retorno
 
-
+def marcar_previa(data):
+    # Caixa adicional no rodapé; não toca em nenhuma caixa do modelo.
+    out=BytesIO(); p=N['p']; a=N['a']
+    with ZipFile(BytesIO(data)) as src, ZipFile(out,'w',ZIP_DEFLATED) as dst:
+        root=E.fromstring(src.read(SLIDE)); tree=root.find('.//p:spTree',N)
+        ids=[int(n.get('id')) for n in root.findall('.//p:cNvPr',N)]
+        s=E.fromstring(f'''<p:sp xmlns:p="{p}" xmlns:a="{a}"><p:nvSpPr><p:cNvPr id="{max(ids)+1}" name="Aviso de revisão"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="356948" y="10315000"/><a:ext cx="6820000" cy="300000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr lIns="0" rIns="0" tIns="0" bIns="0"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="1000" b="1"><a:solidFill><a:srgbClr val="B00020"/></a:solidFill><a:latin typeface="Arial"/></a:rPr><a:t>CONFERÊNCIA INTERNA — RESULTADOS DO MODELO NÃO VALIDADOS</a:t></a:r></a:p></p:txBody></p:sp>'''.encode())
+        ext=tree.find('p:extLst',N)
+        if ext is None: tree.append(s)
+        else: tree.insert(tree.index(ext),s)
+        for info in src.infolist(): dst.writestr(info,E.tostring(root,encoding='UTF-8',xml_declaration=True) if info.filename==SLIDE else src.read(info.filename))
+    return out.getvalue()
 
 def pacote(template,ready,base):
     out=BytesIO()
+    refs=range(base,base+len(ready)) if isinstance(base,int) else base
     with ZipFile(out,'w',ZIP_DEFLATED) as z:
-        for i,(k,d,v,draft) in enumerate(ready):
-            data=render_template(template,v,HASH)
-            if draft and v.get('numero') != 'PRÉVIA': data=marcar_previa(data)
-            sufixo='_PREVIA' if v.get('numero')=='PRÉVIA' else '_REVISAO'
-            z.writestr(f'{base+i:08d}_{d.isoformat()}_{k}{sufixo}.pptx',data)
+        for referencia,(k,d,v,draft) in zip(refs,ready,strict=True):
+            simulacao=v.get('numero')=='PRÉVIA'
+            valores=dict(v,numero=f'{referencia:08d}') if simulacao else v
+            data=render_template(template,valores,HASH)
+            if draft and not simulacao: data=marcar_previa(data)
+            sufixo='_PREVIA' if simulacao else '_REVISAO'
+            numero=valores['numero']
+            prefixo=numero if re.fullmatch(r'[0-9]{8}',numero) else f'{referencia:08d}'
+            z.writestr(f'{prefixo}_{d.isoformat()}_{k}{sufixo}.pptx',data)
     return out.getvalue()
 
 def pacote_pdf(pptx_zip):

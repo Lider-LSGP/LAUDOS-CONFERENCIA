@@ -3,3 +3,4 @@ pandas>=2.2,<4
 lxml>=5,<7
 psycopg[binary]>=3.2,<4
 Pillow>=10,<13
+fonttools>=4.51,<5

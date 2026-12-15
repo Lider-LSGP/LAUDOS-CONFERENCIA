@@ -54,10 +54,14 @@ def inventario():
                 if not familia: continue
                 peso=f['OS/2'].usWeightClass if 'OS/2' in f else 400
                 rotulo=(nomes.get(2) or '').lower()
-                estilo='Bold' if peso>=600 else ('Italic' if any(x in rotulo for x in ('italic','itálico','italique','cursiva')) else 'Regular')
+                italico=bool(f['OS/2'].fsSelection & 1) if 'OS/2' in f else False
+                italico=italico or any(x in rotulo for x in ('italic','itálico','italique','cursiva'))
+                estilo=('Bold Italic' if italico else 'Bold') if peso>=600 else ('Italic' if italico else 'Regular')
                 saida.setdefault(familia,{})[estilo]=p.name
             except (KeyError,AttributeError):
                 continue
+            finally:
+                f.close()
     return saida
 
 def familias():
@@ -136,7 +140,11 @@ def _aliases(ausentes):
 @lru_cache(maxsize=1)
 def registrar():
     """Instala fonts/, resolve ausências e recria o cache. Retorna as substituições feitas."""
+    inv=inventario()
     _copiar()
+    for familia in MODELO:
+        if 'Regular' in inv.get(familia,{}):
+            (Path.home()/'.fonts'/f'{MARCA}{familia.replace(" ","")}-Regular.ttf').unlink(missing_ok=True)
     presentes=familias()
     ausentes=[f for f in MODELO if f not in presentes]
     _aliases(ausentes)

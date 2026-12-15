@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 import os
 from agenda import FERIADOS_2026
-from contador import ler, editar, reservar_e_gerar
+from contador import ler, editar, reservar_e_gerar, reservar_por_data
 from integracao import simular, previsto, pacote, pacote_pdf
 from motor import ErroDeEncaixe
 from io import BytesIO
@@ -35,17 +35,20 @@ try:
     ultimo,teto=ler()
 except Exception:
     st.error('Banco do contador indisponível. Nenhum número alternativo será usado.'); st.stop()
-st.metric('Próxima referência interna',f'{max(ultimo,teto)+1:08d}' if max(ultimo,teto)<99999999 else 'Limite atingido')
+st.metric('Base mínima da próxima referência',f'{max(ultimo,teto)+1:08d}' if max(ultimo,teto)<99999999 else 'Limite atingido')
 with st.expander('Configurações do lote e do laboratório'):
     st.caption('A base é uma referência interna, não um protocolo do HSL. O app não reutiliza referências já gravadas.')
     if not os.getenv('DATABASE_URL'): st.caption('SQLite local. No Streamlit Cloud, configure PostgreSQL para persistência entre reinícios.')
     with st.form('contagem'):
         novo=st.number_input('Número-base interno (primeiro desejado)',1,99999999,min(99999999,max(ultimo,teto)+1),step=1)
         if st.form_submit_button('Salvar número'):
-            try: editar(int(novo)-1); st.rerun()
+            try:
+                if novo<=teto: raise ValueError('A base precisa ser superior ao último número já reservado.')
+                editar(int(novo)-1); st.session_state.pop('saida',None); st.rerun()
+            except ValueError as e: st.error(str(e))
             except Exception: st.error('Não foi possível salvar o número.')
     extra=st.text_area('Fechamentos adicionais do HSL (AAAA-MM-DD, um por linha)')
-    st.caption('Estudo de volume: 00030057 → 00030995 = avanço de 938 em 48 dias corridos (19,54 números/dia). Essa média não reserva protocolos nem determina números livres.')
+    st.caption('Estudo de volume: 00030057 → 00030995 = avanço de 938 em 48 dias corridos (19,54 números/dia). Na prévia, essa média estima o avanço entre datas. No mesmo dia, a sequência avança de um em um. A estimativa não é um protocolo do HSL.')
 try: fechados=FERIADOS_2026|{date.fromisoformat(x.strip()) for x in extra.splitlines() if x.strip()}
 except ValueError: st.error('Use AAAA-MM-DD nos fechamentos adicionais.'); st.stop()
 a,b=st.columns([2,1])
@@ -116,7 +119,7 @@ st.subheader('Lote em ordem de data')
 modo=st.radio('Preenchimento',['Simular horários no PPTX','Usar registros reais'],horizontal=True)
 fingerprint=repr((sorted(fila,key=lambda r:r[1]),[(k,schools[k]) for k,_ in fila],sorted(fechados),sorted(rotas.items()),expedientes))
 if modo.startswith('Simular'):
-    st.caption('Saída: PPTX 30995 e PDF sem scanner. Na simulação, o campo do protocolo indica PRÉVIA; os horários não são registros do HSL.')
+    st.caption('Saída: PPTX 30995 e PDF sem scanner. Na simulação, o cabeçalho mostra uma referência estimada de oito dígitos. Os horários e números não são registros do HSL.')
     st.caption('Os minutos estimados aparecem no lote. Sem uma janela específica da escola, a simulação usa o expediente do HSL; não confirma o funcionamento real da escola.')
     recalcular=st.button('Recalcular horários',disabled=not fila)
     if fila and (recalcular or st.session_state.get('simulacao',(None,))[0]!=fingerprint):
@@ -168,13 +171,17 @@ if st.button('Gerar lote PPTX',type='primary',disabled=not rows or st.session_st
     if ready:
         try:
             itens=[(k,d,values,True) for _,k,d,values,_ in ready]
-            _,zip_bytes=reservar_e_gerar(len(itens),lambda b:pacote(TEMPLATE,itens,b))
+            if modo.startswith('Simular'):
+                _,zip_bytes=reservar_por_data([d for _,d,_,_ in itens],lambda refs:pacote(TEMPLATE,itens,refs))
+            else:
+                _,zip_bytes=reservar_e_gerar(len(itens),lambda b:pacote(TEMPLATE,itens,b))
             st.session_state['saida']=(assinatura,zip_bytes,len(itens)); st.rerun()
-        except ErroDeEncaixe as e: st.error(str(e))
+        except (ErroDeEncaixe,ValueError) as e: st.error(str(e))
         except Exception: st.error('Não foi possível gerar o lote. Verifique o banco e o modelo antes de repetir.')
 saida=st.session_state.get('saida')
 if saida and saida[0]==assinatura:
     st.download_button(f'Baixar ZIP ({saida[2]} PPTX)',saida[1],'laudos_30995_pptx.zip','application/zip')
+    st.caption('O PDF automático usa LibreOffice. Para gerar o PDF com o mesmo mecanismo do modelo, exporte o PPTX pelo PowerPoint.')
     pdf_cache=st.session_state.get('saida_pdf',(None,None))
     if pdf_cache[0] is not saida[1] and st.button('Preparar PDFs do lote'):
         try:
@@ -184,7 +191,8 @@ if saida and saida[0]==assinatura:
         except (RuntimeError,OSError,ValueError) as e:
             st.error(f'Não foi possível preparar os PDFs: {e} O ZIP de PPTX continua disponível.')
     if pdf_cache[0] is saida[1]:
-        st.download_button(f'Baixar ZIP ({saida[2]} PDF)',pdf_cache[1],'laudos_30995_pdf.zip','application/zip')
+        nome_zip='laudos_30995_previa_pdf.zip' if modo.startswith('Simular') else 'laudos_30995_revisao_pdf.zip'
+        st.download_button(f'Baixar ZIP ({saida[2]} PDF)',pdf_cache[1],nome_zip,'application/zip')
         with ZipFile(BytesIO(pdf_cache[1])) as z:
             nome=st.selectbox('PDF individual',z.namelist(),key='pdf_individual')
             st.download_button(f'Baixar {nome}',z.read(nome),nome,'application/pdf')

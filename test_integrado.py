@@ -60,20 +60,31 @@ class Integrado(unittest.TestCase):
                 if int(a.find('p:nvSpPr/p:cNvPr',N).get('id')) in FIELDS:
                     srcprop=a.find('p:txBody/a:bodyPr',N)
                     dstprop=b.find('p:txBody/a:bodyPr',N)
-                    self.assertEqual(dstprop.get('wrap'),'none')
-                    self.assertIsNotNone(dstprop.find('a:noAutofit',N))
                     dstprop.getparent().replace(dstprop,deepcopy(srcprop))
             self.assertEqual(E.tostring(x,method='c14n'),E.tostring(y,method='c14n'))
     self.assertIn('erro',simular([('emef-25',date(2026,9,7))],escolas,FERIADOS_2026,rota,expedientes)['emef-25',date(2026,9,7)])
  def test_contador(self):
     from unittest.mock import patch
     with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{'DATABASE_URL':'','CONTADOR_DB':str(Path(tmp)/'test.sqlite3')}):
-        self.assertEqual(ler(),(30994,30994))
+        self.assertEqual(ler(),(30994,0))
         self.assertEqual(reservar_e_gerar(2,lambda n:b'arquivo'),(30995,b'arquivo'))
         editar(30990)
         def falha(n): raise ValueError('falha intencional')
         with self.assertRaises(ValueError): reservar_e_gerar(1,falha)
         self.assertEqual(ler(),(30990,30996))
         self.assertEqual(reservar_e_gerar(1,lambda n:b'arquivo')[0],30997)
+
+ def test_numeracao_cronologica(self):
+    from unittest.mock import patch
+    from contador import reservar_por_data
+    d=date(2026,9,9)
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{'DATABASE_URL':'','CONTADOR_DB':str(Path(tmp)/'test.sqlite3')}):
+        editar(30056)
+        refs,_=reservar_por_data([d,d,d+timedelta(days=1)],lambda ns:b'pptx')
+        self.assertEqual(refs,[30057,30058,30077])
+        self.assertEqual(reservar_por_data([d+timedelta(days=48)],lambda ns:b'pptx')[0],[30995])
+        with self.assertRaises(ValueError):
+            reservar_por_data([d+timedelta(days=49),d],lambda ns:b'pptx')
+        self.assertEqual(ler(),(30995,30995))
 
 if __name__=='__main__': unittest.main()

@@ -28,7 +28,7 @@ class Interface(unittest.TestCase):
                 with ZipFile(BytesIO(z.read(z.namelist()[0]))) as px:
                     slide=px.read('ppt/slides/slide1.xml')
                     self.assertNotIn('NÃO É LAUDO EMITIDO'.encode(),slide)
-                    self.assertIn('>PRÉVIA<'.encode(),slide)
+                    self.assertIn(b'>00030995<',slide)
             self.assertTrue(next(b for b in app.button if b.label=='Gerar lote PPTX').disabled)
             from shutil import which
             if which('libreoffice') or which('soffice'):
@@ -37,5 +37,10 @@ class Interface(unittest.TestCase):
                 click('Preparar PDFs do lote')
                 with ZipFile(BytesIO(app.session_state['saida_pdf'][1])) as z:
                     self.assertEqual(z.namelist(),['LAUDO (30995).pdf'])
-                    self.assertTrue(z.read('LAUDO (30995).pdf').startswith(b'%PDF-'))
+                    pdf=z.read('LAUDO (30995).pdf')
+                    self.assertTrue(pdf.startswith(b'%PDF-'))
+                    if which('pdftotext'):
+                        from subprocess import run
+                        texto=run(['pdftotext','-','-'],input=pdf,capture_output=True,check=True).stdout.decode()
+                        self.assertIn('00030995',texto)
                 self.assertEqual(ler(),antes)

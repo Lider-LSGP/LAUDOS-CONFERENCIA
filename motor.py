@@ -76,6 +76,8 @@ def validate(row,closed,years):
 
 def render_template(data,values,expected_hash):
     if sha256(data).hexdigest()!=expected_hash: raise ValueError('PPTX diferente do modelo validado.')
+    from fonts import registrar
+    registrar()  # use a mesma configuração de fontes no encaixe e na exportação
     out=BytesIO()
     with ZipFile(BytesIO(data)) as src, ZipFile(out,'w') as dest:
         x=E.fromstring(src.read(SLIDE),parser=E.XMLParser(resolve_entities=False,no_network=True))
